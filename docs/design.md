@@ -3,6 +3,34 @@
 Status: design agreed 2026-12-16, awaiting review. Nothing has been built yet.
 "agentlock" is a working name only.
 
+
+## 0. v1 scope (after review, 2026-12-16)
+- **Spikes before any build:**
+  1. On Windows, does the stdio MCP child process exit when its Claude Code session is closed or crashes?
+  2. Does a busy Claude Code session receive an asyncRewake message mid-turn, or only once idle?
+  3. How long does the hook take to start on Windows? (Node, or a compiled binary if Node is too slow.)
+- **v1:**
+  - Windows only, behind the full platform interface (section 9).
+  - `serve` + `local`, bearer tokens, `agentlock hold` for people.
+  - Locks for the Unity and test slots.
+  - Piloted on 2 or 3 agents.
+- **v1.1 (staged, not dropped):**
+  - Linux and macOS implementations.
+  - Automatic claiming when a person launches a guarded program (D8).
+  - OAuth for remote MCP clients.
+  - The web status page.
+- **Changes from review:**
+  - **False releases during long thinking** (see section 6):
+    - Process activity is a progress source: the agent process's CPU and network activity, measured locally.
+    - A force-release requires all of these: no transcript write, no tool call in flight, and an idle agent process.
+    - The defaults get more margin.
+  - **Per-lock `on_force_release: suspend_and_alert | close | kill`, default `suspend_and_alert`:**
+    - Owned processes are suspended and an alert is sent; they are not killed.
+    - The next waiter is not granted until the suspended processes are gone, either resolved by an admin or exited.
+    - This trades speed for safety: it avoids corrupting state such as a Unity Library folder.
+  - **The agent watchdog phase is removed from this project.** An existing watchdog owns that job. Chat/mail stays a separate system.
+- **Before building:** check for an existing MCP lock server, and estimate the cost of adding liveness to existing advisory build-slot systems. (Research in progress.)
+
 ## 1. Problem
 - Several AI agents share resources that only one (or N) of them may use at a time. Example: a team of about 15 coding agents (Claude Code plus agents from other vendors) sharing one Unity editor, colliding whenever two use it at once.
 - What typical agent setups have today, and why it isn't enough:
@@ -76,6 +104,7 @@ Status: design agreed 2026-12-16, awaiting review. Nothing has been built yet.
   - `last_progress_at` is the latest of:
     - the last transcript write
     - the start of any tool call still in flight
+    - activity of the agent process (CPU or network; covers long model thinking that writes nothing)
     - an explicit renew
   - The server counts consecutive check-ins with no new progress.
 - **Warning and force-release:**
@@ -267,12 +296,7 @@ Status: design agreed 2026-12-16, awaiting review. Nothing has been built yet.
   - an MCP bridge
   - implements the notify plugin
   - replaces polling-based agent mail
-- **Phase 3, agent watchdog:**
-  - uses the same progress and transcript code
-  - silent → ping → alert
-  - a systemic alert when every agent is silent at once
-  - wakes a cloud coordinator through a locally fired trigger
-- **Phase 4, cloud coordinator setup through the MCP:** register_wake_trigger(trigger_id).
+- **Phase 3, cloud coordinator setup through the MCP:** register_wake_trigger(trigger_id).
 
 ## 12. Risks and open questions for review
 1. **Hook start-up time on Windows (D6):** Node may exceed 50 ms per tool call, which would force a compiled hook binary.
