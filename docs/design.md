@@ -6,7 +6,7 @@ Status: design agreed 2026-12-16, awaiting review. Nothing has been built yet.
 
 ## 0. v1 scope (after review, 2026-12-16)
 - **Spikes before any build:**
-  1. On Windows, does the stdio MCP child process exit when its Claude Code session is closed or crashes?
+  1. On Windows, does the stdio MCP child process exit when its Claude Code session is closed or crashes? **DONE 2026-12-16: yes.** On a normal exit, Claude Code closes the server's input and terminates it within ~1 s. On a hard kill of claude.exe, the OS kills the server in the same second; it was never orphaned, consistent with a kill-on-close Job Object. Not yet covered: closing an interactive console window, Remote Control sessions, and nested jobs.
   2. Does a busy Claude Code session receive an asyncRewake message mid-turn, or only once idle?
   3. How long does the hook take to start on Windows? (Node, or a compiled binary if Node is too slow.)
 - **v1:**
@@ -29,7 +29,15 @@ Status: design agreed 2026-12-16, awaiting review. Nothing has been built yet.
     - The next waiter is not granted until the suspended processes are gone, either resolved by an admin or exited.
     - This trades speed for safety: it avoids corrupting state such as a Unity Library folder.
   - **The agent watchdog phase is removed from this project.** An existing watchdog owns that job. Chat/mail stays a separate system.
-- **Before building:** check for an existing MCP lock server, and estimate the cost of adding liveness to existing advisory build-slot systems. (Research in progress.)
+- **Research on existing options (2026-12-16):**
+  - **No MCP server ties a lease to liveness plus progress.**
+  - **Closest prior art: theontho/agent-coord** (Go, MIT).
+    - A CLI plus local service, not an MCP server.
+    - Frees a lock the moment the holder's process exits, by watching its process handle plus start time.
+    - Has generations, durable state and cooldown after an unclean release.
+    - **Study it, or wrap it, before writing our own.**
+  - **Advisory build-slot systems** (e.g. the one in mcp_agent_mail) store TTL-only files, with no queue and no liveness. Adding those would mean a fork that fights the architecture.
+  - **Decision: build AgentLock, borrowing from agent-coord.**
 
 ## 1. Problem
 - Several AI agents share resources that only one (or N) of them may use at a time. Example: a team of about 15 coding agents (Claude Code plus agents from other vendors) sharing one Unity editor, colliding whenever two use it at once.
